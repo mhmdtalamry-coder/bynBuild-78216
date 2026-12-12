@@ -1,0 +1,61 @@
+name: Build WatChat APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+
+      - name: Create Android platform files
+        run: flutter create --platforms=android --org com.watchat --project-name watchat .
+
+      - name: Remove default generated test folder
+        run: rm -rf test
+
+      - name: Require Firebase config
+        run: |
+          if [ ! -f google-services.json ]; then
+            echo "❌ ملف google-services.json غير موجود في جذر المشروع."
+            echo "أنشئ مشروع Firebase (Authentication + Firestore + Storage) وحمّل الملف وضعه في جذر الريبو."
+            exit 1
+          fi
+          cp google-services.json android/app/google-services.json
+
+      - name: Wire up Firebase Gradle plugin
+        run: |
+          sed -i "0,/dependencies {/s//dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'/" android/build.gradle
+          echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
+
+      - name: Set minimum SDK to 23
+        run: |
+          sed -i -E "s/minSdk(Version)? ?=? ?flutter\.minSdkVersion/minSdk = 23/" android/app/build.gradle
+
+      - name: Add required Android permissions
+        run: |
+          sed -i '/<manifest/a \    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />' android/app/src/main/AndroidManifest.xml
+
+      - name: Get Flutter packages
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: watchat-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
